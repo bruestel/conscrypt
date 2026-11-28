@@ -189,13 +189,24 @@ done
 LIB=$WORK_DIR/$LIB_NAME
 info "Linking $LIB_NAME"
 case $OS in
-    linux) STDLIB_ARGS="-static-libstdc++ -static-libgcc" ;;
-    *)     STDLIB_ARGS="" ;;
+    linux)
+        STDLIB_ARGS="-static-libstdc++ -static-libgcc" ;;
+    openbsd)
+        # OpenBSD bumps shared library majors between releases, so link the
+        # C++ runtime statically. libpthread and libm stay dynamic.
+        STDLIB_ARGS="-nostdlib++ /usr/lib/libc++.a /usr/lib/libc++abi.a -lm" ;;
+    *)
+        STDLIB_ARGS="" ;;
 esac
 # shellcheck disable=SC2086
 "$CXX" -shared -o "$LIB" "$OBJ_DIR"/*.o "$LIBSSL" "$LIBCRYPTO" \
-    -Wl,--exclude-libs,ALL -lpthread $STDLIB_ARGS
+    -Wl,--exclude-libs,ALL $STDLIB_ARGS -lpthread
 strip "$LIB" 2>/dev/null || true
+
+if command -v readelf >/dev/null 2>&1; then
+    info "Shared library dependencies:"
+    readelf -d "$LIB" | sed -n 's/.*(NEEDED).*\[\(.*\)\]/    \1/p'
+fi
 
 if [ -z "$IN_JAR" ]; then
     info "Done: $LIB"

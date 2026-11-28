@@ -57,6 +57,11 @@ jobs:
             uname -a
             BORINGSSL_DIR="$PWD/boringssl-src" WORK_DIR="$PWD/build-native-openbsd" \
               scripts/build-openbsd-native.sh
+            # The C++ runtime must be linked statically (its library major
+            # changes between OpenBSD releases).
+            if readelf -d build-native-openbsd/*.so | grep NEEDED | grep -q 'libc++'; then
+              echo "libc++ is linked dynamically"; exit 1
+            fi
 
       - name: Upload OpenBSD JNI library
         uses: actions/upload-artifact@v4
@@ -135,6 +140,10 @@ jobs:
           brew update || echo update failed
           brew install ninja || echo update failed
 
+          # Applies to BoringSSL and to the JNI library linked by Gradle.
+          # Without it the dylibs require the runner's macOS version.
+          echo "MACOSX_DEPLOYMENT_TARGET=10.13" >> $GITHUB_ENV
+
       - name: Setup Windows environment
         if: runner.os == 'Windows'
         run: |
@@ -199,6 +208,20 @@ jobs:
       - name: Build with Gradle
         shell: bash
         run: ./gradlew assemble -PcheckErrorQueue
+
+      - name: Check minimum macOS version of the JNI libraries
+        if: runner.os == 'macOS'
+        run: |
+          status=0
+          count=0
+          for lib in $(find openjdk/build -name 'libconscrypt_openjdk_jni*.dylib' -path '*native-resources*'); do
+            minos=$(otool -l "$lib" | awk '/LC_BUILD_VERSION/{f=1} f && $1=="minos"{print $2; exit}')
+            echo "$lib: minos $minos"
+            count=$((count+1))
+            case $minos in 10.*|11.*) ;; *) echo "  too new, expected 10.13 (x86_64) or 11.0 (arm64)"; status=1 ;; esac
+          done
+          [ $count -eq 2 ] || { echo "expected 2 dylibs, found $count"; exit 1; }
+          exit $status
 
       - name: Publish to local Maven repo
         shell: bash
