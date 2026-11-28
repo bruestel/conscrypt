@@ -17,6 +17,8 @@ ext {
     buildUberJar = Boolean.parseBoolean(System.getProperty('org.conscrypt.openjdk.buildUberJar', 'false'))
     uberJarClassifiers = (System.getProperty('org.conscrypt.openjdk.uberJarClassifiers',
             'osx-x86_64,osx-aarch_64,linux-x86_64,linux-aarch_64,windows-x86_64')).split(',')
+    // Optional directory with additional prebuilt libconscrypt_openjdk_jni-<os>-<arch> files.
+    extraNativeLibsDir = System.getProperty('org.conscrypt.openjdk.extraNativeLibsDir', '')
     classesDir = buildTop.dir('classes')
     resourcesDir = buildTop.dir('resources')
     sourcesDir = buildTop.dir('sources')
@@ -51,12 +53,21 @@ if (buildUberJar) {
      */
     def copySharedLibs = tasks.register("copySharedLibs",  Copy) {
         dependsOn configurations.uberJar
-        from {
+        from({
             configurations.uberJar.collect {
                 zipTree(it)
             }
+        }) {
+            include '/META-INF/native/**'
         }
-        include '/META-INF/native/**'
+        // Native libraries built outside Gradle (e.g. OpenBSD, which has no
+        // conscrypt-openjdk classifier artifact) can be added from a directory.
+        if (extraNativeLibsDir) {
+            from(extraNativeLibsDir) {
+                include 'libconscrypt_openjdk_jni-*'
+                into 'META-INF/native'
+            }
+        }
         into file(resourcesDir)
         duplicatesStrategy = DuplicatesStrategy.EXCLUDE
     }

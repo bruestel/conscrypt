@@ -24,6 +24,47 @@ jobs:
           include-hidden-files: true
           if-no-files-found: error
 
+  openbsd:
+    # GitHub has no OpenBSD runners, so the JNI library is built in an OpenBSD
+    # VM on a Linux runner. There is no conscrypt-openjdk classifier artifact
+    # for it; the library only goes into the uber jar.
+    needs: boringssl_clone
+
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch BoringSSL source
+        uses: actions/download-artifact@v4
+        with:
+          name: boringssl-source
+          # Inside the workspace, so it is synced into the VM.
+          path: boringssl-src
+
+      - name: Checkout BoringSSL main branch
+        run: |
+          cd boringssl-src
+          git checkout --progress --force -B main
+
+      - name: Build JNI library in OpenBSD
+        uses: vmactions/openbsd-vm@v1
+        with:
+          release: "8.0"
+          prepare: |
+            pkg_add -I cmake ninja jdk%21
+          run: |
+            uname -a
+            BORINGSSL_DIR="$PWD/boringssl-src" WORK_DIR="$PWD/build-native-openbsd" \
+              scripts/build-openbsd-native.sh
+
+      - name: Upload OpenBSD JNI library
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-openbsd-x86_64
+          path: build-native-openbsd/libconscrypt_openjdk_jni-openbsd-x86_64.so
+          if-no-files-found: error
+
   build:
     needs: boringssl_clone
 
@@ -178,7 +219,7 @@ jobs:
           path: ${{ runner.temp }}/m2
 
   uberjar:
-    needs: build
+    needs: [build, openbsd]
 
     runs-on: ubuntu-22.04
 
@@ -260,15 +301,33 @@ jobs:
           name: m2repo-Windows
           path: ${{ runner.temp }}/m2
 
+      - name: Download OpenBSD JNI library
+        uses: actions/download-artifact@v4
+        with:
+          name: native-openbsd-x86_64
+          path: ${{ runner.temp }}/native-extra
+
       - name: Build UberJAR with Gradle
         shell: bash
         run: |
-          ./gradlew :conscrypt-openjdk-uber:build -Dorg.conscrypt.openjdk.buildUberJar=true -Dmaven.repo.local="$M2_REPO"
+          ./gradlew :conscrypt-openjdk-uber:build -Dorg.conscrypt.openjdk.buildUberJar=true -Dorg.conscrypt.openjdk.extraNativeLibsDir="${{ runner.temp }}/native-extra" -Dmaven.repo.local="$M2_REPO"
 
       - name: Publish UberJAR to Maven Local
         shell: bash
         run: |
-          ./gradlew :conscrypt-openjdk-uber:publishToMavenLocal -Dorg.conscrypt.openjdk.buildUberJar=true -Dmaven.repo.local="$M2_REPO"
+          ./gradlew :conscrypt-openjdk-uber:publishToMavenLocal -Dorg.conscrypt.openjdk.buildUberJar=true -Dorg.conscrypt.openjdk.extraNativeLibsDir="${{ runner.temp }}/native-extra" -Dmaven.repo.local="$M2_REPO"
+
+      - name: Check that the UberJAR contains every native library
+        shell: bash
+        run: |
+          jar=$(find "$M2_REPO" -name "conscrypt-openjdk-uber-*.jar" ! -name "*-sources.jar" ! -name "*-javadoc.jar" | head -n 1)
+          echo "Checking $jar"
+          libs=$(unzip -Z1 "$jar" 'META-INF/native/*')
+          echo "$libs"
+          for lib in linux-x86_64 linux-aarch_64 osx-x86_64 osx-aarch_64 windows-x86_64 openbsd-x86_64; do
+            echo "$libs" | grep -q "conscrypt_openjdk_jni-$lib\." || { echo "missing $lib"; exit 1; }
+          done
+          cp "$jar" conscrypt-openjdk-uber.jar
 
       - name: Upload Maven respository
         uses: actions/upload-artifact@v4
@@ -277,3 +336,56 @@ jobs:
           path: ${{ runner.temp }}/m2
 
   
+      - name: Upload UberJAR for the OpenBSD test
+        uses: actions/upload-artifact@v4
+        with:
+          name: uberjar
+          path: conscrypt-openjdk-uber.jar
+          retention-days: 1
+
+  openbsd_test:
+    # Runs the finished uber jar on OpenBSD: loads the JNI library from the jar
+    # and makes a TLS handshake through Conscrypt.
+    needs: uberjar
+
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Download UberJAR
+        uses: actions/download-artifact@v4
+        with:
+          name: uberjar
+
+      - name: Write test program
+        run: |
+          cat > ConscryptCheck.java <<'JAVA'
+          import java.security.Security;
+          import javax.net.ssl.SSLContext;
+          import javax.net.ssl.SSLSocket;
+          import org.conscrypt.Conscrypt;
+
+          public class ConscryptCheck {
+              public static void main(String[] args) throws Exception {
+                  Conscrypt.checkAvailability();
+                  Security.insertProviderAt(Conscrypt.newProvider(), 1);
+                  SSLContext ctx = SSLContext.getInstance("TLS");
+                  ctx.init(null, null, null);
+                  try (SSLSocket s = (SSLSocket) ctx.getSocketFactory().createSocket("github.com", 443)) {
+                      s.startHandshake();
+                      System.out.println(ctx.getProvider().getName() + ": "
+                              + s.getSession().getProtocol() + " " + s.getSession().getCipherSuite());
+                  }
+              }
+          }
+          JAVA
+
+      - name: Run UberJAR in OpenBSD
+        uses: vmactions/openbsd-vm@v1
+        with:
+          release: "8.0"
+          copyback: false
+          prepare: |
+            pkg_add -I jdk%21
+          run: |
+            uname -a
+            /usr/local/jdk-21/bin/java -cp conscrypt-openjdk-uber.jar ConscryptCheck.java

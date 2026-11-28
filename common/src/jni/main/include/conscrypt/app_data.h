@@ -37,6 +37,7 @@
 
 #include <winsock2.h>
 #else  // !_WIN32
+#include <sys/socket.h>
 #include <arpa/inet.h>
 #include <poll.h>
 #include <unistd.h>
