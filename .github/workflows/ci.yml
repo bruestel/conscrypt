@@ -215,7 +215,8 @@ jobs:
           status=0
           count=0
           for lib in $(find openjdk/build -name 'libconscrypt_openjdk_jni*.dylib' -path '*native-resources*'); do
-            minos=$(otool -l "$lib" | awk '/LC_BUILD_VERSION/{f=1} f && $1=="minos"{print $2; exit}')
+            # Targets below 10.14 get LC_VERSION_MIN_MACOSX ("version"), newer ones LC_BUILD_VERSION ("minos").
+            minos=$(otool -l "$lib" | awk '/LC_BUILD_VERSION|LC_VERSION_MIN_MACOSX/{f=1} f && ($1=="minos" || $1=="version"){print $2; exit}')
             echo "$lib: minos $minos"
             count=$((count+1))
             case $minos in 10.*|11.*) ;; *) echo "  too new, expected 10.13 (x86_64) or 11.0 (arm64)"; status=1 ;; esac
