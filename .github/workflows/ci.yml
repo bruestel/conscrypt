@@ -71,13 +71,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        platform: [ubuntu-22.04-arm, ubuntu-22.04, macos-14, windows-2022]
+        platform: [ubuntu-22.04-arm, ubuntu-22.04, macos-15, windows-2022]
         include:
           - platform: ubuntu-22.04
             tools_url: https://dl.google.com/android/repository/commandlinetools-linux-9477386_latest.zip
           - platform: ubuntu-22.04-arm
             tools_url: https://dl.google.com/android/repository/commandlinetools-linux-9477386_latest.zip
-          - platform: macos-14
+          - platform: macos-15
             tools_url: https://dl.google.com/android/repository/commandlinetools-mac-9477386_latest.zip
           - platform: windows-2022
             tools_url: https://dl.google.com/android/repository/commandlinetools-win-9477386_latest.zip
