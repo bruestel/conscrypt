@@ -3425,11 +3425,11 @@ static jint NativeCrypto_EVP_MD_size(JNIEnv* env, jclass, jlong evpMdRef) {
     return result;
 }
 
-static jlong evpDigestSignVerifyInit(JNIEnv* env,
-                                     int (*init_func)(EVP_MD_CTX*, EVP_PKEY_CTX**, const EVP_MD*,
-                                                      ENGINE*, EVP_PKEY*),
-                                     const char* jniName, jobject evpMdCtxRef, jlong evpMdRef,
-                                     jobject pkeyRef) {
+// A template, so it works whether BoringSSL declares the EVP_PKEY argument of
+// EVP_Digest{Sign,Verify}Init as const (newer) or not (older).
+template <typename InitFunc>
+static jlong evpDigestSignVerifyInit(JNIEnv* env, InitFunc init_func, const char* jniName,
+                                     jobject evpMdCtxRef, jlong evpMdRef, jobject pkeyRef) {
     EVP_MD_CTX* mdCtx = fromContextObject<EVP_MD_CTX>(env, evpMdCtxRef);
     if (mdCtx == nullptr) {
         JNI_TRACE("%s => mdCtx == null", jniName);
