@@ -30,7 +30,31 @@ jobs:
     # for it; the library only goes into the uber jar.
     needs: boringssl_clone
 
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            lib: x86_64
+            runner: ubuntu-latest
+            artifact: native-openbsd-x86_64
+          # aarch64 runs emulated. vmactions recommends the x86_64 runner for
+          # it; the entry on the arm runner compares the build time and its
+          # library does not go into the uber jar.
+          - arch: aarch64
+            lib: aarch_64
+            runner: ubuntu-latest
+            artifact: native-openbsd-aarch_64
+          - arch: aarch64
+            lib: aarch_64
+            runner: ubuntu-24.04-arm
+            artifact: experimental-native-openbsd-aarch_64-armrunner
+            experimental: true
+
+    name: openbsd (${{ matrix.arch }}, ${{ matrix.runner }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 240
+    continue-on-error: ${{ matrix.experimental == true }}
 
     steps:
       - uses: actions/checkout@v4
@@ -51,6 +75,7 @@ jobs:
         uses: vmactions/openbsd-vm@v1
         with:
           release: "8.0"
+          arch: ${{ matrix.arch }}
           prepare: |
             pkg_add -I cmake ninja jdk%21
           run: |
@@ -66,8 +91,8 @@ jobs:
       - name: Upload OpenBSD JNI library
         uses: actions/upload-artifact@v4
         with:
-          name: native-openbsd-x86_64
-          path: build-native-openbsd/libconscrypt_openjdk_jni-openbsd-x86_64.so
+          name: ${{ matrix.artifact }}
+          path: build-native-openbsd/libconscrypt_openjdk_jni-openbsd-${{ matrix.lib }}.so
           if-no-files-found: error
 
   build:
@@ -325,10 +350,11 @@ jobs:
           name: m2repo-Windows
           path: ${{ runner.temp }}/m2
 
-      - name: Download OpenBSD JNI library
+      - name: Download OpenBSD JNI libraries
         uses: actions/download-artifact@v4
         with:
-          name: native-openbsd-x86_64
+          pattern: native-openbsd-*
+          merge-multiple: true
           path: ${{ runner.temp }}/native-extra
 
       - name: Build UberJAR with Gradle
@@ -348,7 +374,7 @@ jobs:
           echo "Checking $jar"
           libs=$(unzip -Z1 "$jar" 'META-INF/native/*')
           echo "$libs"
-          for lib in linux-x86_64 linux-aarch_64 osx-x86_64 osx-aarch_64 windows-x86_64 openbsd-x86_64; do
+          for lib in linux-x86_64 linux-aarch_64 osx-x86_64 osx-aarch_64 windows-x86_64 openbsd-x86_64 openbsd-aarch_64; do
             echo "$libs" | grep -q "conscrypt_openjdk_jni-$lib\." || { echo "missing $lib"; exit 1; }
           done
           cp "$jar" conscrypt-openjdk-uber.jar
@@ -372,7 +398,14 @@ jobs:
     # and makes a TLS handshake through Conscrypt.
     needs: uberjar
 
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x86_64, aarch64]
+
+    name: openbsd_test (${{ matrix.arch }})
     runs-on: ubuntu-latest
+    timeout-minutes: 60
 
     steps:
       - name: Download UberJAR
@@ -407,6 +440,7 @@ jobs:
         uses: vmactions/openbsd-vm@v1
         with:
           release: "8.0"
+          arch: ${{ matrix.arch }}
           copyback: false
           prepare: |
             pkg_add -I jdk%21
