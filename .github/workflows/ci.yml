@@ -38,23 +38,16 @@ jobs:
             lib: x86_64
             runner: ubuntu-latest
             artifact: native-openbsd-x86_64
-          # aarch64 runs emulated. vmactions recommends the x86_64 runner for
-          # it; the entry on the arm runner compares the build time and its
-          # library does not go into the uber jar.
+          # aarch64 runs emulated (about an hour). The x86_64 runner is still
+          # faster for it than ubuntu-24.04-arm (two hours in a comparison).
           - arch: aarch64
             lib: aarch_64
             runner: ubuntu-latest
             artifact: native-openbsd-aarch_64
-          - arch: aarch64
-            lib: aarch_64
-            runner: ubuntu-24.04-arm
-            artifact: experimental-native-openbsd-aarch_64-armrunner
-            experimental: true
 
     name: openbsd (${{ matrix.arch }}, ${{ matrix.runner }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 240
-    continue-on-error: ${{ matrix.experimental == true }}
 
     steps:
       - uses: actions/checkout@v4
