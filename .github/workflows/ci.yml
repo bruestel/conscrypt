@@ -57,10 +57,10 @@ jobs:
             uname -a
             BORINGSSL_DIR="$PWD/boringssl-src" WORK_DIR="$PWD/build-native-openbsd" \
               scripts/build-openbsd-native.sh
-            # The C++ runtime must be linked statically (its library major
-            # changes between OpenBSD releases).
-            if readelf -d build-native-openbsd/*.so | grep NEEDED | grep -q 'libc++'; then
-              echo "libc++ is linked dynamically"; exit 1
+            # The library must not depend on any shared library major, those
+            # change between OpenBSD releases.
+            if readelf -d build-native-openbsd/*.so | grep NEEDED; then
+              echo "the library has NEEDED entries"; exit 1
             fi
 
       - name: Upload OpenBSD JNI library
@@ -412,4 +412,5 @@ jobs:
             pkg_add -I jdk%21
           run: |
             uname -a
-            /usr/local/jdk-21/bin/java -cp conscrypt-openjdk-uber.jar ConscryptCheck.java
+            # LD_BIND_NOW: fail at load time if a symbol of the JNI library is unresolved.
+            LD_BIND_NOW=1 /usr/local/jdk-21/bin/java -cp conscrypt-openjdk-uber.jar ConscryptCheck.java

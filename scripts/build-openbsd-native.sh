@@ -190,17 +190,21 @@ LIB=$WORK_DIR/$LIB_NAME
 info "Linking $LIB_NAME"
 case $OS in
     linux)
-        STDLIB_ARGS="-static-libstdc++ -static-libgcc" ;;
+        STDLIB_ARGS="-static-libstdc++ -static-libgcc -lpthread" ;;
     openbsd)
-        # OpenBSD bumps shared library majors between releases, so link the
-        # C++ runtime statically. libpthread and libm stay dynamic.
-        STDLIB_ARGS="-nostdlib++ /usr/lib/libc++.a /usr/lib/libc++abi.a -lm" ;;
+        # OpenBSD bumps shared library majors between releases, so the library
+        # must not record any of them as NEEDED. The C++ runtime is linked
+        # statically. libm is not used at all (--as-needed drops the -lm the
+        # driver adds). The pthread functions come from libc and from the
+        # libpthread the JVM has already loaded, the same way libc itself is
+        # resolved.
+        STDLIB_ARGS="-Wl,--as-needed -nostdlib++ /usr/lib/libc++.a /usr/lib/libc++abi.a" ;;
     *)
-        STDLIB_ARGS="" ;;
+        STDLIB_ARGS="-lpthread" ;;
 esac
 # shellcheck disable=SC2086
 "$CXX" -shared -o "$LIB" "$OBJ_DIR"/*.o "$LIBSSL" "$LIBCRYPTO" \
-    -Wl,--exclude-libs,ALL $STDLIB_ARGS -lpthread
+    -Wl,--exclude-libs,ALL $STDLIB_ARGS
 strip "$LIB" 2>/dev/null || true
 
 if command -v readelf >/dev/null 2>&1; then
